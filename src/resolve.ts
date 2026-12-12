@@ -32,6 +32,24 @@ export interface ResolveOptions {
   conditions?: string[];
 }
 
+/**
+ * If a `file:` URL points at an existing directory but has no trailing
+ * slash, treat it as a directory URL. Otherwise URL resolution treats the
+ * last segment as a file and starts searching in the parent directory.
+ */
+function normalizeDirectoryUrl(url: URL): URL {
+  if (url.protocol === "file:" && !url.pathname.endsWith("/")) {
+    try {
+      if (statSync(fileURLToPath(url)).isDirectory()) {
+        url.pathname += "/";
+      }
+    } catch {
+      // Missing or unreadable paths keep the existing file URL semantics.
+    }
+  }
+  return url;
+}
+
 function _tryModuleResolve(
   id: string,
   url: URL,
@@ -94,20 +112,30 @@ function _resolve(id: string | URL, options: ResolveOptions = {}): string {
     (Array.isArray(options.url) ? options.url : [options.url]) as URL[]
   )
     .filter(Boolean)
-    .map((url) => new URL(normalizeid(url.toString())));
+    .map((url) => normalizeDirectoryUrl(new URL(normalizeid(url.toString()))));
   if (_urls.length === 0) {
-    _urls.push(new URL(pathToFileURL(process.cwd())));
+    // The cwd fallback is a directory URL (trailing slash), otherwise
+    // resolution would start in the parent directory of the cwd.
+    _urls.push(normalizeDirectoryUrl(new URL(pathToFileURL(process.cwd()))));
   }
-  const urls = [..._urls];
+  const urls: URL[] = [];
+  const seenUrls = new Set<string>();
+  const addUrl = (url: URL) => {
+    if (!seenUrls.has(url.href)) {
+      seenUrls.add(url.href);
+      urls.push(url);
+    }
+  };
+  for (const url of _urls) {
+    addUrl(url);
+  }
   for (const url of _urls) {
     if (url.protocol === "file:") {
-      urls.push(
-        new URL("./", url),
-        // If url is directory
-        new URL(joinURL(url.pathname, "_index.js"), url),
-        // TODO: Remove in next major version?
-        new URL("node_modules", url),
-      );
+      addUrl(new URL("./", url));
+      // If url is directory
+      addUrl(new URL(joinURL(url.pathname, "_index.js"), url));
+      // TODO: Remove in next major version?
+      addUrl(new URL("node_modules", url));
     }
   }
 

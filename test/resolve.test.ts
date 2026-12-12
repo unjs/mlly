@@ -1,4 +1,13 @@
-import { existsSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { resolveSync, resolvePathSync, fileURLToPath } from "../src";
 import { parseFilename } from "ufo";
@@ -81,6 +90,61 @@ describe("resolvePathSync", () => {
       }
     });
   }
+});
+
+// https://github.com/unjs/mlly/issues/374
+describe("resolve against a directory url", () => {
+  let root: string;
+  let child: string;
+
+  function writePkg(dir: string, name: string) {
+    const pkgDir = join(dir, "node_modules", name);
+    mkdirSync(pkgDir, { recursive: true });
+    writeFileSync(
+      join(pkgDir, "package.json"),
+      JSON.stringify({ name, main: "index.js" }),
+    );
+    writeFileSync(join(pkgDir, "index.js"), "module.exports = 1;");
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    if (root) {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  function setup() {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "mlly-resolve-")));
+    child = join(root, "child");
+    mkdirSync(child, { recursive: true });
+    writePkg(root, "dup-pkg");
+    writePkg(child, "dup-pkg");
+    return child;
+  }
+
+  it("prefers node_modules in process.cwd() over its parent", () => {
+    setup();
+    vi.spyOn(process, "cwd").mockReturnValue(child);
+    expect(resolvePathSync("dup-pkg")).toBe(
+      join(child, "node_modules/dup-pkg/index.js"),
+    );
+  });
+
+  it("resolves relative ids against process.cwd(), not its parent", () => {
+    setup();
+    writeFileSync(join(root, "entry.mjs"), "");
+    writeFileSync(join(child, "entry.mjs"), "");
+    vi.spyOn(process, "cwd").mockReturnValue(child);
+    expect(resolvePathSync("./entry.mjs")).toBe(join(child, "entry.mjs"));
+  });
+
+  it("treats a directory path without trailing slash as a directory", () => {
+    setup();
+    expect(resolvePathSync("dup-pkg", { url: child })).toBe(
+      join(child, "node_modules/dup-pkg/index.js"),
+    );
+  });
 });
 
 // https://github.com/unjs/mlly/pull/278
