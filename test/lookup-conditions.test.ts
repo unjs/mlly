@@ -25,8 +25,12 @@ const cases = [
   ["after-null.mjs", [], "./array-with-null"],
   ["empty-array-default.mjs", ["browser"], "./empty-array-default.mjs"],
   ["empty-array-default.mjs", [], "./empty-array"],
-  ["array-branch-default.mjs", ["browser"], "./array-branch-default.mjs"],
+  ["array-branch-default.mjs", ["browser"], "./array-branch"],
   ["array-branch-default.mjs", [], "./array-branch"],
+  ["null-array-default.mjs", ["browser"], "./null-array-default.mjs"],
+  ["null-array-default.mjs", [], "./null-array-branch"],
+  ["null-array-worker.mjs", ["browser", "worker"], "./null-array-branch"],
+  ["after-empty-array.mjs", [], "./empty-nested-array"],
   ["unmatched.mjs", [], "./unmatched.mjs"],
   ["inactive.mjs", ["node"], "./active"],
 ] as const;

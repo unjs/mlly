@@ -330,13 +330,16 @@ function _filterExportConditions(
   }
 
   if (Array.isArray(exports)) {
+    let blocked = exports.length === 0;
     for (const value of exports) {
       const selected = _filterExportConditions(value, conditions);
-      if (selected !== undefined && selected !== null) {
+      if (selected === null) {
+        blocked = true;
+      } else if (selected !== undefined) {
         return selected;
       }
     }
-    return null;
+    return blocked ? null : undefined;
   }
 
   const entries = Object.entries(exports);
