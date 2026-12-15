@@ -547,6 +547,21 @@ const subpath = lookupNodeModuleSubpath(
 );
 ```
 
+Pass `conditions` to restrict the lookup to matching export branches:
+
+```js
+const subpath = await lookupNodeModuleSubpath(
+  "/src/a/node_modules/lib/dist/utils.mjs",
+  { conditions: ["node", "import"] },
+);
+```
+
+Conditions are matched in package export key order, including nested conditions,
+with `default` as the fallback. An empty array selects only default branches.
+Omitting the option preserves the existing lookup across all export branches.
+When no selected export matches the file, the utility still returns its physical
+package subpath as a guess; it does not validate whether that guess is importable.
+
 ## License
 
 [MIT](./LICENSE) - Made with 💛

@@ -248,10 +248,12 @@ export function parseNodeModulePath(path: string) {
  * Attempts to reverse engineer a subpath export within a node module.
  *
  * @param {string} path - The path within the node module.
+ * @param {Pick<ResolveOptions, "conditions">} [options] - Conditions to consider; omit to examine all exports.
  * @returns {Promise<string | undefined>} A promise that resolves to the detected subpath or undefined if not found.
  */
 export async function lookupNodeModuleSubpath(
   path: string,
+  options: Pick<ResolveOptions, "conditions"> = {},
 ): Promise<string | undefined> {
   path = normalize(fileURLToPath(path));
   const { name, subpath } = parseNodeModulePath(path);
@@ -262,7 +264,7 @@ export async function lookupNodeModuleSubpath(
 
   const { exports } = (await readPackageJSON(path).catch(() => {})) || {};
   if (exports) {
-    const resolvedSubpath = _findSubpath(subpath, exports);
+    const resolvedSubpath = _findSubpath(subpath, exports, options.conditions);
     if (resolvedSubpath) {
       return resolvedSubpath;
     }
@@ -273,7 +275,18 @@ export async function lookupNodeModuleSubpath(
 
 // --- Internal ---
 
-function _findSubpath(subpath: string, exports: PackageJson["exports"]) {
+function _findSubpath(
+  subpath: string,
+  exports: PackageJson["exports"],
+  conditions?: string[],
+) {
+  if (conditions) {
+    const selected = _filterExportConditions(exports, new Set(conditions));
+    if (selected === undefined || selected === null) {
+      return;
+    }
+    exports = selected;
+  }
   if (typeof exports === "string") {
     exports = { ".": exports };
   }
@@ -282,7 +295,7 @@ function _findSubpath(subpath: string, exports: PackageJson["exports"]) {
     subpath = subpath.startsWith("/") ? `.${subpath}` : `./${subpath}`;
   }
 
-  if (subpath in (exports || {})) {
+  if (conditions === undefined && subpath in (exports || {})) {
     return subpath;
   }
 
@@ -305,4 +318,48 @@ function _flattenExports(
       return _flattenExports(value, _subPath);
     }
   });
+}
+
+// Undefined means no condition matched; null is a selected, blocked target.
+function _filterExportConditions(
+  exports: PackageJson["exports"] | null,
+  conditions: Set<string>,
+): PackageJson["exports"] | null {
+  if (typeof exports !== "object" || exports === null) {
+    return exports;
+  }
+
+  if (Array.isArray(exports)) {
+    for (const value of exports) {
+      const selected = _filterExportConditions(value, conditions);
+      if (selected !== undefined && selected !== null) {
+        return selected;
+      }
+    }
+    return null;
+  }
+
+  const entries = Object.entries(exports);
+  if (entries.some(([key]) => key.startsWith("."))) {
+    const selected: Record<
+      string,
+      Exclude<PackageJson["exports"], undefined>
+    > = {};
+    for (const [key, value] of entries) {
+      const target = _filterExportConditions(value, conditions);
+      if (target !== undefined && target !== null) {
+        selected[key] = target;
+      }
+    }
+    return selected;
+  }
+
+  for (const [condition, value] of entries) {
+    if (condition === "default" || conditions.has(condition)) {
+      const selected = _filterExportConditions(value, conditions);
+      if (selected !== undefined) {
+        return selected;
+      }
+    }
+  }
 }
