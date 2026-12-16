@@ -601,17 +601,37 @@ export function findTypeExports(code: string): ESMExport[] {
     { type: "declaration" },
   );
 
-  // Find named exports
+  // Find named type exports (`export type { ... }`)
   const namedExports: NamedExport[] = normalizeNamedExports(
     matchAll(EXPORT_NAMED_TYPE_RE, code, {
       type: "named",
     }),
   );
 
+  // Find inline type specifiers in mixed named exports (`export { foo, type Bar }`)
+  const inlineTypeExports: NamedExport[] = matchAll(EXPORT_NAMED_RE, code, {
+    type: "named",
+  })
+    .map((namedExport) => {
+      namedExport.names = namedExport.exports
+        .replace(/^\r?\n?/, "")
+        .split(/\s*,\s*/g)
+        .filter((name) => TYPE_RE.test(name))
+        .map((name) =>
+          name
+            .replace(TYPE_RE, "")
+            .replace(/^.*?\sas\s/, "")
+            .trim(),
+        );
+      return namedExport;
+    })
+    .filter((namedExport) => namedExport.names.length > 0);
+
   // Merge and normalize exports
   const exports: ESMExport[] = normalizeExports([
     ...declaredExports,
     ...namedExports,
+    ...inlineTypeExports,
   ]);
 
   // Return early when there is no  export statement

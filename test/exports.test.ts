@@ -637,4 +637,20 @@ describe("findTypeExports", () => {
       ]
     `);
   });
+
+  it("finds inline type specifiers in mixed named exports", () => {
+    const matches = findTypeExports(
+      `
+        export { cva, type VariantProps } from "class-variance-authority";
+        export { a, type Foo as Bar, type Baz } from "./mod";
+        export { onlyValue } from "./values";
+      `,
+    );
+    expect(matches).toHaveLength(2);
+    expect(matches[0].name).toBe("VariantProps");
+    expect(matches[0].names).toEqual(["VariantProps"]);
+    expect(matches[0].specifier).toBe("class-variance-authority");
+    expect(matches[1].names).toEqual(["Bar", "Baz"]);
+    expect(matches[1].specifier).toBe("./mod");
+  });
 });
