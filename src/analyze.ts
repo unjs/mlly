@@ -244,6 +244,10 @@ export interface DefaultExport extends ESMExport {
  */
 export const ESM_STATIC_IMPORT_RE =
   /(?<=\s|^|;|\})import\s*(?:[\s"']*(?<imports>[\p{L}\p{M}\w\t\n\r $*,/{}@.]+)from\s*)?["']\s*(?<specifier>(?<="\s*)[^"]*[^\s"](?=\s*")|(?<='\s*)[^']*[^\s'](?=\s*'))\s*["'][\s;]*/gmu;
+const ESM_STATIC_IMPORT_STICKY_RE = new RegExp(
+  ESM_STATIC_IMPORT_RE.source,
+  ESM_STATIC_IMPORT_RE.flags.replace("g", "") + "y",
+);
 
 /**
  * Regular expression to match dynamic import statements in JavaScript/TypeScript code.
@@ -286,10 +290,32 @@ const TYPE_RE = /^\s*?type\s/;
  * @returns {StaticImport[]} An array of {@link StaticImport} objects representing each static import found.
  */
 export function findStaticImports(code: string): StaticImport[] {
-  return _filterStatement(
-    _tryGetLocations(code, "import"),
-    matchAll(ESM_STATIC_IMPORT_RE, code, { type: "static" }),
-  );
+  if (!code.includes("import")) {
+    return [];
+  }
+  const locations =
+    _tryGetLocations(code, "import") ?? _scanImportLocations(code);
+  const matches: StaticImport[] = [];
+  for (const location of locations) {
+    // Reject `import.meta` and dynamic `import(...)` before running the sticky regex
+    // so `import.meta\nimport real from "real"` does not yield overlapping matches.
+    const afterImport = code.slice(location.end).trimStart();
+    if (afterImport[0] === "." || afterImport[0] === "(") {
+      continue;
+    }
+    ESM_STATIC_IMPORT_STICKY_RE.lastIndex = location.start;
+    const match = ESM_STATIC_IMPORT_STICKY_RE.exec(code);
+    if (match) {
+      matches.push({
+        type: "static",
+        ...(match.groups as { imports: string; specifier: string }),
+        code: match[0],
+        start: match.index,
+        end: match.index + match[0].length,
+      });
+    }
+  }
+  return matches;
 }
 
 /**
@@ -773,6 +799,128 @@ function _getLocations(code: string, label: string) {
       });
     }
   }
+  return locations;
+}
+
+/**
+ * Fallback scanner used when acorn cannot tokenize the input (e.g. JSX,
+ * decorators, or unescaped newlines inside quoted strings).
+ * Skips comments, quoted strings (including multiline literals, matching
+ * `_extractExtraNames` so malformed single/double-quoted strings from issue
+ * #225 do not yield false matches), and template literal text while tracking
+ * nested `${...}` interpolations.
+ *
+ * Trade-off: regex literals and unescaped JSX text apostrophes are not parsed
+ * with full expression grammar in fallback mode.
+ */
+function _scanImportLocations(code: string): TokenLocation[] {
+  const locations: TokenLocation[] = [];
+  const templateBraceDepthStack: number[] = [];
+  const ID_CONTINUE_RE = /[\p{ID_Continue}$]/u;
+  let state: "code" | "string" | "template" | "line-comment" | "block-comment" =
+    "code";
+  let quote = "";
+
+  for (let i = 0; i < code.length; i++) {
+    const char = code[i];
+    const next = code[i + 1];
+
+    if (state === "line-comment") {
+      if (
+        char === "\n" ||
+        char === "\r" ||
+        char === "\u2028" ||
+        char === "\u2029"
+      ) {
+        state = "code";
+      }
+      continue;
+    }
+
+    if (state === "block-comment") {
+      if (char === "*" && next === "/") {
+        state = "code";
+        i++;
+      }
+      continue;
+    }
+
+    if (state === "string") {
+      if (char === "\\") {
+        i++;
+        continue;
+      }
+      if (char === quote) {
+        state = "code";
+      }
+      continue;
+    }
+
+    if (state === "template") {
+      if (char === "\\") {
+        i++;
+        continue;
+      }
+      if (char === "`") {
+        state = "code";
+        continue;
+      }
+      if (char === "$" && next === "{") {
+        templateBraceDepthStack.push(0);
+        state = "code";
+        i++;
+      }
+      continue;
+    }
+
+    if (char === "/" && next === "/") {
+      state = "line-comment";
+      i++;
+      continue;
+    }
+    if (char === "/" && next === "*") {
+      state = "block-comment";
+      i++;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      state = "string";
+      quote = char;
+      continue;
+    }
+    if (char === "`") {
+      state = "template";
+      continue;
+    }
+
+    if (templateBraceDepthStack.length > 0) {
+      if (char === "{") {
+        templateBraceDepthStack[templateBraceDepthStack.length - 1] =
+          templateBraceDepthStack.at(-1)! + 1;
+      } else if (char === "}") {
+        const depth = templateBraceDepthStack.at(-1)!;
+        if (depth === 0) {
+          templateBraceDepthStack.pop();
+          state = "template";
+        } else {
+          templateBraceDepthStack[templateBraceDepthStack.length - 1] =
+            depth - 1;
+        }
+      }
+      continue;
+    }
+
+    if (
+      char === "i" &&
+      code.startsWith("import", i) &&
+      (i === 0 || !ID_CONTINUE_RE.test(code[i - 1])) &&
+      !ID_CONTINUE_RE.test(code[i + 6] || "")
+    ) {
+      locations.push({ start: i, end: i + 6 });
+      i += 5;
+    }
+  }
+
   return locations;
 }
 

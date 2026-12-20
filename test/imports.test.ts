@@ -185,6 +185,186 @@ staticTests[
   },
 ];
 
+// Issue #225: strings containing " import" (backticks, single/double quotes)
+staticTests[
+  String.raw`
+// Examples of strings (backticks and single quote)
+const a = ` +
+    '`// Empty comment\n import Nodes from "\\$\\{v\\}";`' +
+    `
+const b = '// Empty comment
+ import myString from "module-string";'
+
+// Code from "highlight.js" qml language
+var main = {
+  keyword: ' import',
+  dn: '',
+};
+`
+] = [];
+
+staticTests[
+  String.raw`
+const a = "\n import doubleQuote from 'double-module';"
+const b = '\n import escapedSingle from "single-module";'
+const c = "\\n import escapedDouble from 'double-escaped';"
+const d = ` +
+    '`// Empty comment\\n import templateImport from "template-module";`' +
+    `
+`
+] = [];
+
+staticTests[
+  `
+const a = "\n import doubleQuoteLiteral from 'double-module';"
+const b = '\n import singleQuoteLiteral from "single-module";'
+const c = \`// Empty comment\n import templateLiteral from "template-module";\`
+`
+] = [];
+
+// String containing " import" right before a real import (must not swallow real import)
+staticTests[
+  `
+const a = " import";
+import real from "real";
+`
+] = {
+  specifier: "real",
+  type: "static",
+  defaultImport: "real",
+};
+
+staticTests[
+  `
+const a = " import foo from ";
+import bar from "bar";
+`
+] = {
+  specifier: "bar",
+  type: "static",
+  defaultImport: "bar",
+};
+
+// Escaped quotes and escaped backslashes before real imports
+staticTests[
+  `
+const a = "hello \\" import fake1 from 'fake1'; \\\\";
+const b = 'hello \\' import fake2 from "fake2"; \\\\';
+const c = \`hello \\\` import fake3 from "fake3"; \\\\\`;
+import real from "real";
+`
+] = {
+  specifier: "real",
+  type: "static",
+  defaultImport: "real",
+};
+
+// Nested template literal with interpolations and strings containing import
+staticTests[
+  `
+const a = \`prefix \${(() => { const s = " import fake1 from 'fake1'; }"; return s; })()} import fake2 from "fake2"; \${\`inner import fake3 from "fake3";\`}\`;
+import real from "real";
+`
+] = {
+  specifier: "real",
+  type: "static",
+  defaultImport: "real",
+};
+
+// JSX syntax (triggers fallback when acorn fails)
+staticTests[
+  `
+// it's a comment with an apostrophe
+const el = <div>hello</div>;
+const a = ' import singleFake from "single-fake"; \\' \\\\';
+const b = " import doubleFake from 'double-fake'; \\" \\\\";
+const c = \`
+ import templateFake from "template-fake";
+ \${(() => { const s = " import nestedFake from 'nested-fake'; }"; return \`\${s} import innerFake from "inner-fake";\`; })()}
+ import afterInterpFake from "after-interp-fake";
+\`;
+/* block comment with 'quote' and import blockFake from "block-fake"; */
+const start = '/*';
+import { ioo } from "ioo";
+const end = '*/';
+`
+] = {
+  specifier: "ioo",
+  type: "static",
+  namedImports: { ioo: "ioo" },
+};
+
+// TypeScript decorator syntax (triggers fallback when acorn fails)
+staticTests[
+  `
+import real from "real";
+@dec
+class Example {
+  snippet = \`
+ import fake1 from "fake1";
+\`;
+  single = ' import fake2 from "fake2";';
+  double = " import fake3 from 'fake3';";
+}
+`
+] = {
+  specifier: "real",
+  type: "static",
+  defaultImport: "real",
+};
+
+// Regex literals containing import or quotes (preserves acorn primary path)
+staticTests[
+  `
+const r = / import fake from "fake"/;
+const q = /'/;
+import real from "real";
+`
+] = {
+  specifier: "real",
+  type: "static",
+  defaultImport: "real",
+};
+
+// import.meta immediately followed by a static import without semicolon
+staticTests[
+  `
+const a = import.meta
+import real from "real";
+`
+] = {
+  specifier: "real",
+  type: "static",
+  defaultImport: "real",
+};
+
+// Fallback mode: Unicode identifiers starting with "import" must not match
+staticTests[
+  `
+@dec
+class C {}
+importé from "b";
+import real from "real";
+`
+] = {
+  specifier: "real",
+  type: "static",
+  defaultImport: "real",
+};
+
+// Fallback mode: Unicode line terminators (\u2028 / \u2029) end line comments
+staticTests['@dec\n// comment\u2028import real from "real";'] = {
+  specifier: "real",
+  type: "static",
+  defaultImport: "real",
+};
+
+staticTests['@dec\n// comment\u2029import real from "real";'] = {
+  specifier: "real",
+  type: "static",
+  defaultImport: "real",
+};
+
 // -- Dynamic import --
 const dynamicTests = {
   'const { test, /* here */, another, } = await import ( "module-name" );': {
