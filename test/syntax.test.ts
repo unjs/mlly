@@ -116,6 +116,33 @@ describe.each([{}, { stripComments: true }])(
   "ESM token detection (%j)",
   (opts) => {
     it.each([
+      ['module.exports = async () => await /import.meta/.test("x");', false],
+      ['module.exports = { *g() { yield /import.meta/.test("x"); } };', false],
+      ["module.exports = async () => await /=export default/;", false],
+      ["module.exports = class { *g() { yield /=import.meta/; } };", false],
+      [
+        String.raw`module.exports = { *g() { yield /import.meta/; return "\1"; } };`,
+        false,
+      ],
+      ["module.exports = async () => await /[/*] export default/;", false],
+      ["module.exports = class { export /* field */\n  default };", false],
+      ["module.exports = class { import /* field */\n  from };", false],
+      ["class C { export\n default } export { C };", true],
+      ['class C { import\n from } import "pkg";', true],
+      ["class C { import\n from = import.meta.url }", true],
+      ["const x = async function() {} / 2; export const y = 1;", true],
+      ['const x = async function() {} / 2; import "pkg";', true],
+      ["const x = async function() {} / 2; const url = import.meta.url;", true],
+      ["const x = async function() {} / 2; export type T = number;", true],
+      ["const x = a<!--b; export class", true],
+    ] as const)("uses JavaScript context in %s", async (code, hasESM) => {
+      expect(hasESMSyntax(code, opts)).toBe(hasESM);
+      expect(detectSyntax(code, opts).hasESM).toBe(hasESM);
+      const id = join(import.meta.url, "../fixture/imports/js-cjs");
+      expect(await isValidNodeImport(id, { code, ...opts })).toBe(!hasESM);
+    });
+
+    it.each([
       `module.exports = "example export default value";`,
       `module.exports = "Cannot use 'export import' here";`,
       `module.exports = 'example import "package" text';`,
