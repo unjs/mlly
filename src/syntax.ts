@@ -35,6 +35,7 @@ declare class _ContextParser extends Parser {
   context: TokenContext[];
   exprAllowed: boolean;
   canInsertSemicolon(): boolean;
+  braceIsBlock(previous: TokenType): boolean;
   updateContext(previous: TokenType): void;
   overrideContext(context: TokenContext): void;
   parseExprAtom(...args: unknown[]): Node;
@@ -114,6 +115,96 @@ class SyntaxParser extends (Parser as typeof _ContextParser) {
 
 class RecoveryTokenizer extends SyntaxParser {
   private afterOperand = false;
+  private asyncHead?: "modifier" | "params" | "method";
+  private functions: ("async" | "sync" | "params" | "method" | undefined)[] =
+    [];
+  private asyncArrow = -1;
+  private declaration = false;
+
+  braceIsBlock(previous: TokenType) {
+    // Unlike an object literal, a named TypeScript declaration ends a
+    // statement. A generic interface can also end its header with >.
+    return (
+      (previous === tokTypes.name && !this.exprAllowed) ||
+      (this.declaration && previous === tokTypes.relational) ||
+      super.braceIsBlock(previous)
+    );
+  }
+
+  // Match parameter lists and bodies using Acorn's context depth. Truncation
+  // drops markers as Acorn closes nested scopes, including template holes.
+  private updateFunctions(previous: TokenType, name: boolean) {
+    const depth = this.context.length - 1;
+    const head = this.asyncHead;
+    const closed = this.functions[depth + 1];
+    this.functions.length = depth + 1;
+    this.asyncHead = undefined;
+
+    if (this.type === tokTypes._function && previous !== tokTypes.dot) {
+      this.functions[depth] =
+        head && !this.canInsertSemicolon() ? "async" : "sync";
+    } else if (
+      this.type === tokTypes.parenL &&
+      head &&
+      !this.canInsertSemicolon()
+    ) {
+      this.functions[depth] = head === "modifier" ? "params" : head;
+    } else if (
+      this.type === tokTypes.parenR &&
+      (closed === "params" || closed === "method")
+    ) {
+      this.asyncHead = closed;
+    } else if (this.type === tokTypes.arrow) {
+      this.asyncArrow = head && head !== "modifier" ? depth : -1;
+    } else if (
+      this.type === tokTypes.braceL &&
+      (previous === tokTypes.arrow ||
+        head === "method" ||
+        (previous === tokTypes.parenR && head === "params"))
+    ) {
+      this.functions[depth] =
+        head === "method" || this.asyncArrow === depth - 1 ? "async" : "sync";
+      this.asyncArrow = -1;
+    } else if (this.type === tokTypes.colon && previous === tokTypes.parenR) {
+      // Acorn pops a function at a TypeScript return type annotation.
+      this.asyncHead = closed === "async" ? "method" : head;
+    } else if (
+      name &&
+      head &&
+      previous === tokTypes.name &&
+      !this.canInsertSemicolon()
+    ) {
+      this.asyncHead = "method";
+    } else if (name && this.value === "async") {
+      this.asyncHead = "modifier";
+    } else if (
+      head &&
+      head !== "modifier" &&
+      (name ||
+        this.type === tokTypes.relational ||
+        this.type === tokTypes._void)
+    ) {
+      this.asyncHead = head;
+    }
+
+    if (
+      depth < this.asyncArrow ||
+      (depth === this.asyncArrow &&
+        (this.type === tokTypes.semi ||
+          this.type === tokTypes.comma ||
+          (this.afterOperand &&
+            (name || this.type.keyword) &&
+            this.canInsertSemicolon())))
+    ) {
+      this.asyncArrow = -1;
+    }
+    if (name && this.value === "await") {
+      // A nested ordinary function can still use await as an identifier.
+      this.exprAllowed =
+        Math.max(this.asyncArrow, this.functions.lastIndexOf("async")) >
+        this.functions.lastIndexOf("sync");
+    }
+  }
 
   updateContext(previous: TokenType) {
     // A TypeScript non-null assertion preserves the operand's context.
@@ -129,14 +220,15 @@ class RecoveryTokenizer extends SyntaxParser {
     // Reuse Acorn's dot context for keyword properties in optional chains.
     const prev = previous === tokTypes.questionDot ? tokTypes.dot : previous;
     super.updateContext(prev);
-    // Acorn also tokenizes await and yield as names in operator position.
-    const operator =
-      this.type === tokTypes.name &&
-      (this.value === "await" || this.value === "yield") &&
-      prev !== tokTypes.dot;
-    // A closing brace can end a TypeScript declaration such as an interface.
-    this.afterOperand =
-      !this.exprAllowed && !operator && this.type !== tokTypes.braceR;
+    const name = this.type === tokTypes.name && prev !== tokTypes.dot;
+    this.declaration =
+      (name && this.value === "interface") ||
+      (this.declaration &&
+        (this.type !== tokTypes.braceL || prev === tokTypes._extends) &&
+        this.type !== tokTypes.semi);
+    this.updateFunctions(prev, name);
+    const operator = name && (this.value === "await" || this.value === "yield");
+    this.afterOperand = !this.exprAllowed && !operator;
   }
 }
 

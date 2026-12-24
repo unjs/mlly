@@ -142,6 +142,53 @@ describe.each([{}, { stripComments: true }])(
       ['const x = async function() {} / 2; import "pkg";', true],
       ["const x = async function() {} / 2; const url = import.meta.url;", true],
       ["const x = async function() {} / 2; export type T = number;", true],
+      ["async function f(x: string) { await /import.meta/.test(x) }", false],
+      [
+        "async function f(x: string) { return await /* next */ /=export default/.test(x) }",
+        false,
+      ],
+      ["const f = async (x: string) => await /import.meta/.test(x);", false],
+      [
+        "async function f(x: string): Promise<void> { if (x) { await /import.meta/.test(x); } }",
+        false,
+      ],
+      [
+        "const obj = { async f(x: string) { const s = `hi ${x}`; await /import.meta/.test(s); } };",
+        false,
+      ],
+      [
+        "async function f(x: string) { function g() { const await = 4; return await / 2; } } export { f };",
+        true,
+      ],
+      [
+        "async\nfunction f(x: number) { const await = 10; return await / 2; } export default f;",
+        true,
+      ],
+      [
+        "const o = { async(await: number) { return await / 2; } }; const r = / export default /;",
+        false,
+      ],
+      [
+        "const f = async (s: string): Promise<boolean> => s && await /import.meta/.test(s);",
+        false,
+      ],
+      ["const f: unknown = async => await / 2; export default f;", true],
+      [
+        "const f = async (x: string) => x\nconst r = await / 2; export default r;",
+        true,
+      ],
+      ["const r = await / 2; export const y: number = 1;", true],
+      [
+        "async function f(x: string) {} const r = await / 2; export default r;",
+        true,
+      ],
+      [
+        "async function f(x: string) { const r = obj?.await / 2; } export { f };",
+        true,
+      ],
+      ["const v = {}! / 2; export default 1;", true],
+      ['const v = { nested: { x: 1 } } /* ok */ ! / 2; import "pkg";', true],
+      ["const v = {}! / 2; const s = /import.meta/;", false],
       ["const v = obj! / 2; const s = /x/; export default 1;", true],
       ["const v = obj?.default! / 2; export default 1;", true],
       ["obj?.return! / 2; export default 1;", true],
@@ -153,6 +200,13 @@ describe.each([{}, { stripComments: true }])(
       ["const v = obj! / 2; const s = /export default/;", false],
       ["const v: boolean = !/import.meta/.test(s);", false],
       ['interface X {} !/import.meta/.test("ok");', false],
+      [
+        'interface X<T = string> { value: T } !/import.meta/.test("ok");',
+        false,
+      ],
+      ['interface X<T extends {}> {} !/import.meta/.test("ok");', false],
+      ['namespace X {} !/import.meta/.test("ok");', false],
+      ["declare function f(): void; const x = {} / 2; export default x;", true],
       ['enum X {} !/export default/.test("ok");', false],
       [
         "const v: boolean = obj != /import.meta/ && obj !== /export default/;",
