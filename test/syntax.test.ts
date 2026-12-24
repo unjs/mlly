@@ -122,6 +122,13 @@ describe.each([{}, { stripComments: true }])(
       "module.exports = `example export default text`;",
       'module.exports = `example ${" export default text"}`;',
       "module.exports = / export default /;",
+      "module.exports = async function f() { for await (const x of [1]) /export default/.test(x); };",
+      "module.exports = async () => { for await (const x of getItems(fn())) /=export default/.test(x); };",
+      "@dec class C {} module.exports = async () => { for await (const x of xs) /export default/.test(x); };",
+      "module.exports = async () => { for /*a*/ await (const x of items()) /import.meta/.test(x); };",
+      String.raw`module.exports = async () => { const s = "\1"; for await (const x of xs) /export default/.test(x); };`,
+      String.raw`module.exports = async () => { for await (const x of xs) /\s export default/.test(x); return "\8"; };`,
+      'module.exports = async () => { for await (const x of xs) obj.export(x); return import("pkg"); };',
       String.raw`module.exports = "escaped \" export default text";`,
       String.raw`module.exports = "\1 export default";`,
       String.raw`module.exports = "\8 export default";`,
@@ -129,6 +136,7 @@ describe.each([{}, { stripComments: true }])(
       String.raw`module.exports = "import: \9export default";`,
       "module.exports = fn(\n importingFile,\n fromCacheOnly\n);",
       'module.exports = object.import("package");',
+      "module.exports = class { import\n static {} };",
       "module.exports = object?.export;",
       '@decorator\nmodule.exports = " /*note*/export default";',
       "@decorator\nmodule.exports = ` /*note*/export default`;",
@@ -151,6 +159,12 @@ describe.each([{}, { stripComments: true }])(
       'importingFile\nimport value from "package";',
       'import/* comment */"package";',
       'import /* comment */ value /* comment */ from "package";',
+      'import main, { default as alias } from "pkg";',
+      'import main, /* comment */ { class as C, "a-b" as b } from "pkg";',
+      'import main, { "a-b" as b } from "pkg";',
+      "async function f() { for await (const x of xs) /export default/.test(x); } export { f };",
+      "async function f() { for await (const x of xs) /[//] export default/.test(x); } const url = import.meta.url;",
+      "async function f() { for await (const x of xs) {} } export class",
       "export/* comment */const value = 1;",
       "const text = `raw ${ import.meta.url }`;",
       "const x = a<!--b; export const y = 1;",
@@ -174,6 +188,7 @@ describe.each([{}, { stripComments: true }])(
       "@decorator class Example {}\nconst url = `${import.meta.url}`;",
       "const x = `${class { @dec m() {} }}`; export const y = 1;",
       'const text = "unterminated\nexport const value = 1;',
+      'const x = "unterminated\nconst x = a<!--b; export const y = 1;',
     ])("recognizes ESM after unsupported syntax in %s", (code) => {
       expect(hasESMSyntax(code, opts)).toBe(true);
     });
@@ -190,6 +205,7 @@ describe("ESM comments", () => {
     "@decorator\n/*export default example*/module.exports = {};",
     "//export default example\n@decorator\nmodule.exports = {};",
     "module.exports = {}; /* export default example",
+    "async function f() { for await (const x of xs) /export default/.test(x); } /*export default*/",
   ])("preserves the opt-in comment behavior for %s", (code) => {
     expect(hasESMSyntax(code)).toBe(true);
     expect(detectSyntax(code).hasESM).toBe(true);
@@ -221,6 +237,20 @@ const nodeImportTests = {
 };
 
 describe("isValidNodeImport", () => {
+  it.each([
+    ['import main, { default as alias } from "pkg";', false],
+    [
+      "async function f() { for await (const x of [1]) /export default/.test(x); }",
+      true,
+    ],
+    ['const x = "unterminated\nconst x = a<!--b; export const y = 1;', false],
+  ] as const)("checks syntax in %s", async (code, valid) => {
+    const id = join(import.meta.url, "../fixture/imports/js-cjs");
+    expect(await isValidNodeImport(id, { code, stripComments: true })).toBe(
+      valid,
+    );
+  });
+
   it("ignores non-syntax with comments stripped", async () => {
     expect(
       await isValidNodeImport(

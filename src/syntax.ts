@@ -1,5 +1,5 @@
 import { promises as fsp } from "node:fs";
-import { tokenizer } from "acorn";
+import { Parser, tokTypes, type TokenType } from "acorn";
 import { extname } from "pathe";
 import { readPackageJSON } from "pkg-types";
 import { ResolveOptions, resolvePath } from "./resolve";
@@ -26,6 +26,28 @@ export type DetectSyntaxOptions = {
   stripComments?: boolean;
 };
 
+// Acorn does not include its parser extension hooks in the public types.
+declare class _ContextParser extends Parser {
+  type: TokenType;
+  value: unknown;
+  updateContext(previous: TokenType): void;
+}
+
+class SyntaxParser extends (Parser as typeof _ContextParser) {
+  private afterForAwait = false;
+
+  updateContext(previous: TokenType) {
+    // Give for await (...) the same statement parentheses as for (...).
+    // Acorn then handles nested expressions and a regexp starting the body.
+    const statement = this.afterForAwait && this.type === tokTypes.parenL;
+    this.afterForAwait =
+      previous === tokTypes._for &&
+      this.type === tokTypes.name &&
+      this.value === "await";
+    super.updateContext(statement ? tokTypes._for : previous);
+  }
+}
+
 /**
  * Determines if a given code string contains ECMAScript module syntax.
  *
@@ -45,7 +67,7 @@ export function hasESMSyntax(
   let sourceType: "module" | "script" = "module";
 
   function createTokens() {
-    return tokenizer(code, {
+    return SyntaxParser.tokenizer(code, {
       ecmaVersion: "latest",
       sourceType,
       allowHashBang: true,
@@ -85,7 +107,11 @@ export function hasESMSyntax(
           if (code.slice(next.start, next.end) === "from") {
             return true;
           }
+          const afterComma = next.type.label === ",";
           next = tokens.getToken();
+          // A combined import opens a named clause after the comma. Its
+          // specifiers can include keywords or strings.
+          if (afterComma && next.type.label === "{") return true;
         }
       } else if (label === "export") {
         const next = tokens.getToken();
@@ -131,6 +157,7 @@ export function hasESMSyntax(
       } else {
         // Advance past malformed input even if Acorn stopped at the first character.
         code = code.slice(Math.max(pos + 1, raisedAt ?? 0));
+        sourceType = "module";
       }
       tokens = createTokens();
     }
