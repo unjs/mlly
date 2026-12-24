@@ -42,7 +42,8 @@ export function hasESMSyntax(
   }
 
   let commentMatch = false;
-  try {
+
+  function scan() {
     const tokens = tokenizer(code, {
       ecmaVersion: "latest",
       sourceType: "module",
@@ -97,13 +98,29 @@ export function hasESMSyntax(
       }
     }
     return commentMatch;
-  } catch {
-    // Preserve heuristic detection for syntax the tokenizer cannot read.
-    // Unsupported syntax can still match ESM-like text inside literals.
-    return ESM_RE.test(
-      opts.stripComments ? code.replace(COMMENT_RE, "") : code,
-    );
   }
+
+  while (code) {
+    try {
+      return scan();
+    } catch (error) {
+      if (commentMatch || !(error instanceof SyntaxError)) {
+        return commentMatch;
+      }
+      const { pos, raisedAt } = error as { pos?: number; raisedAt?: number };
+      if (pos === undefined) {
+        return false;
+      }
+      if (code.startsWith("/*", pos)) {
+        // Acorn stopped at the start of an unterminated block comment.
+        return !opts.stripComments && ESM_RE.test(code.slice(pos + 2));
+      }
+      // Resume after the failed token, advancing at least one character for
+      // unsupported punctuation like @. Keep literals and comments with Acorn.
+      code = code.slice(Math.max(pos + 1, raisedAt ?? 0));
+    }
+  }
+  return false;
 }
 
 /**

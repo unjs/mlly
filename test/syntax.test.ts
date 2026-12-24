@@ -126,6 +126,11 @@ describe.each([{}, { stripComments: true }])(
       "module.exports = fn(\n importingFile,\n fromCacheOnly\n);",
       'module.exports = object.import("package");',
       "module.exports = object?.export;",
+      '@decorator\nmodule.exports = " /*note*/export default";',
+      "@decorator\nmodule.exports = ` /*note*/export default`;",
+      "@decorator\nmodule.exports = /[/*note*/] export default/;",
+      'module.exports = " export default";\n@decorator class Example {}',
+      'module.exports = "unterminated export default',
     ])("ignores non-syntax in %s", (code) => {
       expect(hasESMSyntax(code, opts)).toBe(false);
       expect(detectSyntax(code, opts)).toEqual({
@@ -156,10 +161,14 @@ describe.each([{}, { stripComments: true }])(
       );
     });
 
-    it("retains the heuristic for input the tokenizer cannot read", () => {
-      expect(hasESMSyntax("@decorator\nexport class Example {}", opts)).toBe(
-        true,
-      );
+    it.each([
+      "@decorator\nexport class Example {}",
+      "@first\n@second\nexport/*note*/class Example {}",
+      '@decorator class Example {}\nimport/*note*/"package";',
+      "@decorator class Example {}\nconst url = `${import.meta.url}`;",
+      'const text = "unterminated\nexport const value = 1;',
+    ])("recognizes ESM after unsupported syntax in %s", (code) => {
+      expect(hasESMSyntax(code, opts)).toBe(true);
     });
   },
 );
@@ -171,6 +180,9 @@ describe("ESM comments", () => {
     "// export default example\nmodule.exports = {};",
     "/*\n export default example\n*/\nmodule.exports = {};",
     "module.exports = `text ${ /* export default example */ 1 }`;",
+    "@decorator\n/*export default example*/module.exports = {};",
+    "//export default example\n@decorator\nmodule.exports = {};",
+    "module.exports = {}; /* export default example",
   ])("preserves the opt-in comment behavior for %s", (code) => {
     expect(hasESMSyntax(code)).toBe(true);
     expect(detectSyntax(code).hasESM).toBe(true);
