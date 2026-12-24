@@ -29,12 +29,14 @@ export type DetectSyntaxOptions = {
 // Acorn does not include its parser extension hooks in the public types.
 type TokenContext = { token: string };
 declare class _ContextParser extends Parser {
+  static acorn: { tokContexts: { f_expr: TokenContext } };
   type: TokenType;
   value: unknown;
   context: TokenContext[];
   exprAllowed: boolean;
   updateContext(previous: TokenType): void;
   overrideContext(context: TokenContext): void;
+  parseExprAtom(...args: unknown[]): Node;
   parseAwait(forInit: unknown): Node;
   parseYield(forInit: unknown): Node;
 }
@@ -75,6 +77,15 @@ class SyntaxParser extends (Parser as typeof _ContextParser) {
   parseYield(forInit: unknown) {
     this.exprAllowed = true;
     return super.parseYield(forInit);
+  }
+
+  parseExprAtom(...args: unknown[]) {
+    // Acorn can mistake a function or class expression for a declaration
+    // after await, yield or a conditional colon, then read division as a regexp.
+    if (this.type === tokTypes._function || this.type === tokTypes._class) {
+      this.overrideContext(SyntaxParser.acorn.tokContexts.f_expr);
+    }
+    return super.parseExprAtom(...args);
   }
 
   overrideContext(context: TokenContext) {
