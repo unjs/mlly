@@ -34,6 +34,7 @@ declare class _ContextParser extends Parser {
   value: unknown;
   context: TokenContext[];
   exprAllowed: boolean;
+  canInsertSemicolon(): boolean;
   updateContext(previous: TokenType): void;
   overrideContext(context: TokenContext): void;
   parseExprAtom(...args: unknown[]): Node;
@@ -111,6 +112,31 @@ class SyntaxParser extends (Parser as typeof _ContextParser) {
   }
 }
 
+class RecoveryTokenizer extends SyntaxParser {
+  private afterOperand = false;
+
+  updateContext(previous: TokenType) {
+    // A TypeScript non-null assertion preserves the operand's context.
+    // A line break instead starts a new expression with a prefix !.
+    if (
+      this.afterOperand &&
+      this.type === tokTypes.prefix &&
+      this.value === "!" &&
+      !this.canInsertSemicolon()
+    ) {
+      return;
+    }
+    super.updateContext(previous);
+    // Acorn also tokenizes await and yield as names in operator position.
+    const operator =
+      this.type === tokTypes.name &&
+      (this.value === "await" || this.value === "yield") &&
+      previous !== tokTypes.dot &&
+      previous !== tokTypes.questionDot;
+    this.afterOperand = !this.exprAllowed && !operator;
+  }
+}
+
 /**
  * Determines if a given code string contains ECMAScript module syntax.
  *
@@ -157,7 +183,7 @@ function scanESMTokens(code: string, opts: DetectSyntaxOptions) {
   let sourceType: "module" | "script" = "module";
 
   function createTokens() {
-    return SyntaxParser.tokenizer(code, {
+    return RecoveryTokenizer.tokenizer(code, {
       ecmaVersion: "latest",
       sourceType,
       allowHashBang: true,

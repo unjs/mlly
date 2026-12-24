@@ -142,6 +142,24 @@ describe.each([{}, { stripComments: true }])(
       ['const x = async function() {} / 2; import "pkg";', true],
       ["const x = async function() {} / 2; const url = import.meta.url;", true],
       ["const x = async function() {} / 2; export type T = number;", true],
+      ["const v = obj! / 2; const s = /x/; export default 1;", true],
+      ['const v = fn(a[0]!)! / 2; const s = /x/; import "pkg";', true],
+      [
+        "const v = obj.await /*ok*/ !\n/ 2; const s = /x/; import.meta.url;",
+        true,
+      ],
+      ["const v = obj! / 2; const s = /export default/;", false],
+      ["const v: boolean = !/import.meta/.test(s);", false],
+      [
+        "const v: boolean = obj != /import.meta/ && obj !== /export default/;",
+        false,
+      ],
+      ["let v: unknown; if (fn(v)) !/export default/.test(s);", false],
+      ["let v: unknown = obj\n!/import.meta/.test(s);", false],
+      [
+        "async function f(): Promise<void> { await !/import.meta/.test(s); }",
+        false,
+      ],
       ["const x = a<!--b; export class", true],
     ] as const)("uses JavaScript context in %s", async (code, hasESM) => {
       expect(hasESMSyntax(code, opts)).toBe(hasESM);
