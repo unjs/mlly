@@ -123,12 +123,17 @@ describe.each([{}, { stripComments: true }])(
       'module.exports = `example ${" export default text"}`;',
       "module.exports = / export default /;",
       String.raw`module.exports = "escaped \" export default text";`,
+      String.raw`module.exports = "\1 export default";`,
+      String.raw`module.exports = "\8 export default";`,
+      String.raw`module.exports = "import: \123export default";`,
+      String.raw`module.exports = "import: \9export default";`,
       "module.exports = fn(\n importingFile,\n fromCacheOnly\n);",
       'module.exports = object.import("package");',
       "module.exports = object?.export;",
       '@decorator\nmodule.exports = " /*note*/export default";',
       "@decorator\nmodule.exports = ` /*note*/export default`;",
       "@decorator\nmodule.exports = /[/*note*/] export default/;",
+      "module.exports = `${class { @dec m() {} }} export default`;",
       'module.exports = " export default";\n@decorator class Example {}',
       'module.exports = "unterminated export default',
     ])("ignores non-syntax in %s", (code) => {
@@ -148,6 +153,7 @@ describe.each([{}, { stripComments: true }])(
       'import /* comment */ value /* comment */ from "package";',
       "export/* comment */const value = 1;",
       "const text = `raw ${ import.meta.url }`;",
+      "const x = a<!--b; export const y = 1;",
       'const start = "/* ";import foo from "bar";const end = " */";',
       "export class",
     ])("retains actual syntax in %s", (code) => {
@@ -166,6 +172,7 @@ describe.each([{}, { stripComments: true }])(
       "@first\n@second\nexport/*note*/class Example {}",
       '@decorator class Example {}\nimport/*note*/"package";',
       "@decorator class Example {}\nconst url = `${import.meta.url}`;",
+      "const x = `${class { @dec m() {} }}`; export const y = 1;",
       'const text = "unterminated\nexport const value = 1;',
     ])("recognizes ESM after unsupported syntax in %s", (code) => {
       expect(hasESMSyntax(code, opts)).toBe(true);

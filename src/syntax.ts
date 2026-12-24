@@ -42,11 +42,12 @@ export function hasESMSyntax(
   }
 
   let commentMatch = false;
+  let sourceType: "module" | "script" = "module";
 
-  function scan() {
-    const tokens = tokenizer(code, {
+  function createTokens() {
+    return tokenizer(code, {
       ecmaVersion: "latest",
-      sourceType: "module",
+      sourceType,
       allowHashBang: true,
       allowAwaitOutsideFunction: true,
       allowImportExportEverywhere: true,
@@ -56,6 +57,10 @@ export function hasESMSyntax(
         }
       },
     });
+  }
+
+  let tokens = createTokens();
+  function scan() {
     let previousLabel: string | undefined;
     for (const token of tokens) {
       if (commentMatch) {
@@ -115,9 +120,19 @@ export function hasESMSyntax(
         // Acorn stopped at the start of an unterminated block comment.
         return !opts.stripComments && ESM_RE.test(code.slice(pos + 2));
       }
-      // Resume after the failed token, advancing at least one character for
-      // unsupported punctuation like @. Keep literals and comments with Acorn.
-      code = code.slice(Math.max(pos + 1, raisedAt ?? 0));
+      if (code[pos] === "@" && "pos" in tokens && tokens.pos === pos) {
+        // Skip the decorator marker without losing Acorn's template context.
+        tokens.pos = pos + 1;
+        continue;
+      }
+      if (sourceType === "module") {
+        // Retry before skipping any input. CommonJS strings allow legacy escapes.
+        sourceType = "script";
+      } else {
+        // Advance past malformed input even if Acorn stopped at the first character.
+        code = code.slice(Math.max(pos + 1, raisedAt ?? 0));
+      }
+      tokens = createTokens();
     }
   }
   return false;
