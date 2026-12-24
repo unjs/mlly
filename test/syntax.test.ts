@@ -143,6 +143,8 @@ describe.each([{}, { stripComments: true }])(
       ["const x = async function() {} / 2; const url = import.meta.url;", true],
       ["const x = async function() {} / 2; export type T = number;", true],
       ["const v = obj! / 2; const s = /x/; export default 1;", true],
+      ["const v = obj?.default! / 2; export default 1;", true],
+      ["obj?.return! / 2; export default 1;", true],
       ['const v = fn(a[0]!)! / 2; const s = /x/; import "pkg";', true],
       [
         "const v = obj.await /*ok*/ !\n/ 2; const s = /x/; import.meta.url;",
@@ -150,6 +152,8 @@ describe.each([{}, { stripComments: true }])(
       ],
       ["const v = obj! / 2; const s = /export default/;", false],
       ["const v: boolean = !/import.meta/.test(s);", false],
+      ['interface X {} !/import.meta/.test("ok");', false],
+      ['enum X {} !/export default/.test("ok");', false],
       [
         "const v: boolean = obj != /import.meta/ && obj !== /export default/;",
         false,

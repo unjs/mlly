@@ -126,14 +126,17 @@ class RecoveryTokenizer extends SyntaxParser {
     ) {
       return;
     }
-    super.updateContext(previous);
+    // Reuse Acorn's dot context for keyword properties in optional chains.
+    const prev = previous === tokTypes.questionDot ? tokTypes.dot : previous;
+    super.updateContext(prev);
     // Acorn also tokenizes await and yield as names in operator position.
     const operator =
       this.type === tokTypes.name &&
       (this.value === "await" || this.value === "yield") &&
-      previous !== tokTypes.dot &&
-      previous !== tokTypes.questionDot;
-    this.afterOperand = !this.exprAllowed && !operator;
+      prev !== tokTypes.dot;
+    // A closing brace can end a TypeScript declaration such as an interface.
+    this.afterOperand =
+      !this.exprAllowed && !operator && this.type !== tokTypes.braceR;
   }
 }
 
