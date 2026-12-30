@@ -98,16 +98,30 @@ function _resolve(id: string | URL, options: ResolveOptions = {}): string {
   if (_urls.length === 0) {
     _urls.push(new URL(pathToFileURL(process.cwd())));
   }
-  const urls = [..._urls];
+  const urls: URL[] = [];
   for (const url of _urls) {
+    let candidates = [url];
     if (url.protocol === "file:") {
-      urls.push(
-        new URL("./", url),
-        // If url is directory
-        new URL(joinURL(url.pathname, "_index.js"), url),
-        // TODO: Remove in next major version?
-        new URL("node_modules", url),
-      );
+      // If url is a directory, resolve inside it first.
+      // A directory url without a trailing slash would
+      // otherwise resolve from its parent directory.
+      let isDirectory = url.pathname.endsWith("/");
+      if (!isDirectory) {
+        try {
+          isDirectory = statSync(fileURLToPath(url)).isDirectory();
+        } catch {
+          // Keep the original order for paths that do not exist
+        }
+      }
+      const indexUrl = new URL(joinURL(url.pathname, "_index.js"), url);
+      candidates = isDirectory
+        ? [indexUrl, url, new URL("./", url), new URL("node_modules", url)]
+        : [url, new URL("./", url), indexUrl, new URL("node_modules", url)];
+    }
+    for (const candidate of candidates) {
+      if (!urls.some((u) => u.href === candidate.href)) {
+        urls.push(candidate);
+      }
     }
   }
 

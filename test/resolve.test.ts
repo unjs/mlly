@@ -1,4 +1,6 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { resolveSync, resolvePathSync, fileURLToPath } from "../src";
 import { parseFilename } from "ufo";
@@ -36,6 +38,23 @@ describe("resolveSync", () => {
       }
     });
   }
+
+  it("resolves from a directory url before its parent", () => {
+    const root = mkdtempSync(join(tmpdir(), "mlly-"));
+    for (const where of [root, join(root, "project")]) {
+      const dir = join(where, "node_modules", "foo");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "package.json"),
+        JSON.stringify({ name: "foo", main: "index.js" }),
+      );
+      writeFileSync(join(dir, "index.js"), "");
+    }
+    const project = join(root, "project");
+    expect(resolvePathSync("foo", { url: project })).toBe(
+      join(project, "node_modules", "foo", "index.js"),
+    );
+  });
 
   it("follows symlinks", () => {
     const resolved = resolveSync("./fixture/hello.link", {
